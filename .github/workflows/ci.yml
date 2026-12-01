@@ -61,8 +61,7 @@ jobs:
     if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')
     runs-on: ubuntu-latest
     permissions:
-      # contents: write lets this job push the automatic patch changeset it
-      # creates for Dependabot production bumps (see the check step below).
+      # contents: write pushes the automatic changeset created below.
       contents: write
     steps:
       - name: Check out Git repository
@@ -91,16 +90,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --no-tags origin "${BASE_REF}:refs/remotes/origin/${BASE_REF}"
-          # Dependabot labels a devDependency-only bump chore(deps-dev). Those
-          # bumps must not publish a release. Production bumps stay chore(deps)
-          # and still need a changeset.
-          #
-          # --no-merges: GitHub's pull/N/merge test commit is authored by the
-          # PR author (dependabot[bot] here) with a "Merge <sha> into <sha>"
-          # subject, which would defeat this check.
+          # Dependabot subjects only; --no-merges skips GitHub's pull/N/merge test commits.
           subjects="$(git log "origin/${BASE_REF}..HEAD" --no-merges --format='%an %s' | sed -n 's/^dependabot\[bot\] //p')"
+
+          # devDependency-only bumps (chore(deps-dev):) never release.
           if [[ "${HEAD_REF}" == dependabot/* ]] && [[ -n "${subjects}" ]] && ! grep -qv '^chore(deps-dev):' <<<"${subjects}"; then
-            echo "Dependabot updated devDependencies only; skipping changeset check"
             exit 0
           fi
 
@@ -108,41 +102,28 @@ jobs:
             exit 0
           fi
 
-          # A production Dependabot bump (chore(deps):) changes the published
-          # package, so it needs a changeset, but Dependabot cannot write one.
-          # Generate a patch changeset, verify it locally, and push it to the
-          # PR branch through the contents API. API commits are signed by
-          # GitHub and only ever fast-forward, so the required_signatures and
-          # non_fast_forward branch rules still hold.
-          if [[ "${HEAD_REF}" == dependabot/npm_and_yarn/* ]] && [[ -n "${subjects}" ]] && ! grep -qv '^chore(deps):' <<<"${subjects}"; then
-            echo "::notice::Production Dependabot bump without a changeset; creating one automatically"
-            package_name="$(node -p "require('./package.json').name")"
-            changeset_path=".changeset/dependabot-${PR_NUMBER}.md"
-            printf -- '---\n"%s": patch\n---\n\n%s (#%s)\n' "${package_name}" "${PR_TITLE}" "${PR_NUMBER}" > "${changeset_path}"
-
-            if ! npm exec -- changeset status --since="origin/${BASE_REF}"; then
-              echo "::error::The automatic changeset did not satisfy changeset status; add one manually"
-              exit 1
-            fi
-
-            encoded_path="$(printf '%s' "${changeset_path}" | sed 's|/|%2F|g')"
-            put_args=(
-              -f message="chore: add patch changeset for Dependabot PR #${PR_NUMBER}"
-              -f content="$(base64 -w0 "${changeset_path}")"
-              -f branch="${HEAD_REF}"
-            )
-            # The file may already exist when a run is re-executed.
-            file_sha="$(gh api "repos/${GITHUB_REPOSITORY}/contents/${encoded_path}" --method GET -f ref="${HEAD_REF}" --jq '.sha' 2>/dev/null || true)"
-            if [[ -n "${file_sha}" ]]; then
-              put_args+=(-f sha="${file_sha}")
-            fi
-            if ! gh api -X PUT "repos/${GITHUB_REPOSITORY}/contents/${encoded_path}" "${put_args[@]}"; then
-              echo "::error::Failed to push the automatic changeset to ${HEAD_REF}"
-              exit 1
-            fi
-            echo "Created ${changeset_path} on ${HEAD_REF}; the bump will release as a patch"
-            exit 0
+          # Production bumps (chore(deps):) release as a patch, so add the changeset
+          # Dependabot cannot write. Contents-API commits are GitHub-signed and
+          # fast-forward only, so branch protection still holds.
+          if [[ "${HEAD_REF}" != dependabot/npm_and_yarn/* ]] || [[ -z "${subjects}" ]] || grep -qv '^chore(deps):' <<<"${subjects}"; then
+            echo "::error::Missing changeset. Run 'npm exec -- changeset' to add one."
+            exit 1
           fi
 
-          echo "::error::Missing changeset. Run 'npm exec -- changeset' to add one, or add an empty one when no release is needed"
-          exit 1
+          changeset_path=".changeset/dependabot-${PR_NUMBER}.md"
+          printf -- '---\n"%s": patch\n---\n\n%s (#%s)\n' \
+            "$(node -p "require('./package.json').name")" "${PR_TITLE}" "${PR_NUMBER}" > "${changeset_path}"
+          npm exec -- changeset status --since="origin/${BASE_REF}"
+
+          encoded_path="${changeset_path//\//%2F}"
+          put_args=(
+            -f message="chore: add patch changeset for Dependabot PR #${PR_NUMBER}"
+            -f content="$(base64 -w0 "${changeset_path}")"
+            -f branch="${HEAD_REF}"
+          )
+          # The file already exists when a run is re-executed.
+          if file_sha="$(gh api "repos/${GITHUB_REPOSITORY}/contents/${encoded_path}" --method GET -f ref="${HEAD_REF}" --jq '.sha' 2>/dev/null)"; then
+            put_args+=(-f sha="${file_sha}")
+          fi
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/contents/${encoded_path}" "${put_args[@]}"
+          echo "Created ${changeset_path} on ${HEAD_REF}"
