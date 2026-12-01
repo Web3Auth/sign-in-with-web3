@@ -58,7 +58,7 @@ jobs:
         run: npm exec -- playwright install && npm run test
 
   release-notes:
-    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/') && !startsWith(github.head_ref, 'dependabot/')
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -83,6 +83,17 @@ jobs:
       - name: Check release notes
         env:
           BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           git fetch --no-tags origin "${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          # Dependabot labels a devDependency-only bump chore(deps-dev). Those
+          # bumps must not publish a release. Production bumps stay chore(deps)
+          # and still need a changeset.
+          if [[ "${HEAD_REF}" == dependabot/* ]]; then
+            subjects="$(git log "origin/${BASE_REF}..HEAD" --format='%an %s' | sed -n 's/^dependabot\[bot\] //p')"
+            if [[ -n "${subjects}" ]] && ! grep -qv '^chore(deps-dev):' <<<"${subjects}"; then
+              echo "Dependabot updated devDependencies only; skipping changeset check"
+              exit 0
+            fi
+          fi
           npm exec -- changeset status --since="origin/${BASE_REF}"
