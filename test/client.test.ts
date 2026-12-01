@@ -3,7 +3,7 @@ import { base58 } from "@scure/base";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ErrorTypes, ethereumStrategy, Signature, SIWWeb3, solanaStrategy } from "../src/index";
+import { ErrorTypes, ethereumStrategy, Signature, SIWBase, SIWE, SIWWeb3, solanaStrategy } from "../src/index";
 import { parseMessage } from "../src/regex";
 import parsingPositiveEthereum from "./parsing_positive_ethereum.json";
 import parsingPositiveSolana from "./parsing_positive_solana.json";
@@ -357,5 +357,33 @@ describe("ReDoS resistance", () => {
     const start = Date.now();
     expect(() => msg.toMessage()).toThrow(ErrorTypes.INVALID_TIME_FORMAT);
     expect(Date.now() - start).toBeLessThan(1000);
+  });
+});
+
+describe(`Strategy registry integrity`, () => {
+  it(`rejects replacing a registered chain with a different strategy`, () => {
+    const chain = `test-${Math.random().toString(36).slice(2)}`;
+    const first = { chain, parse: (m: string) => new SIWE(m), create: (p: Partial<SIWBase>) => new SIWE(p) };
+    const second = { chain, parse: (m: string) => new SIWE(m), create: (p: Partial<SIWBase>) => new SIWE(p) };
+
+    SIWWeb3.registerStrategy(first);
+    expect(() => SIWWeb3.registerStrategy(first)).not.toThrow(); // same object is idempotent
+    expect(() => SIWWeb3.registerStrategy(second)).toThrow(/already registered/);
+  });
+
+  it(`rejects a strategy whose instance chain disagrees with the requested chain`, () => {
+    const chain = `fake-${Math.random().toString(36).slice(2)}`; // instance.chainName is "Ethereum"
+    SIWWeb3.registerStrategy({ chain, parse: (m: string) => new SIWE(m), create: (p: Partial<SIWBase>) => new SIWE(p) });
+
+    const payload = {
+      domain: "example.com",
+      address: "0x0000000000000000000000000000000000000000",
+      uri: "https://example.com",
+      version: "1",
+      chainId: 1,
+      nonce: "abcdefgh",
+      issuedAt: new Date().toISOString(),
+    };
+    expect(() => new SIWWeb3({ payload, chain })).toThrow(/returned an instance for/);
   });
 });

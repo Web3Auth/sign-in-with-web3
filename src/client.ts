@@ -26,6 +26,7 @@ export class SIWWeb3 {
       const chain = getChainFromMessage(param);
       const strategy = SIWWeb3.getStrategy(chain);
       this.instance = strategy.parse(param);
+      SIWWeb3.assertInstanceChain(this.instance, chain);
       this.chain = chain.toLowerCase();
       this.payload = this.instance.payload;
       this.header = this.instance.header;
@@ -39,6 +40,7 @@ export class SIWWeb3 {
     const chain = param.chain;
     const strategy = SIWWeb3.getStrategy(chain);
     this.instance = strategy.create({ header: param.header, payload: param.payload, signature: param.signature });
+    SIWWeb3.assertInstanceChain(this.instance, chain);
     this.chain = chain.toLowerCase();
     this.payload = this.instance.payload;
     const header = this.instance.header ?? param.header;
@@ -48,7 +50,14 @@ export class SIWWeb3 {
   }
 
   static registerStrategy(strategy: Strategy): void {
-    SIWWeb3.strategies.set(strategy.chain.toLowerCase(), strategy);
+    const chain = strategy.chain.toLowerCase();
+    const existing = SIWWeb3.strategies.get(chain);
+    // Reject replacing a registered chain with a DIFFERENT strategy; allow
+    // idempotent re-registration of the same object (double-import / HMR).
+    if (existing && existing !== strategy) {
+      throw new Error(`Strategy already registered for chain: ${chain}`);
+    }
+    SIWWeb3.strategies.set(chain, strategy);
   }
 
   static getStrategy(chain: string): Strategy {
@@ -57,6 +66,13 @@ export class SIWWeb3 {
       throw new Error(`No strategy registered for chain: ${chain}. Register one with SIWWeb3.registerStrategy().`);
     }
     return strategy;
+  }
+
+  // Guard: a resolved strategy must return an instance for the chain it claims.
+  private static assertInstanceChain(instance: SIWBase, chain: string): void {
+    if (instance.chainName.toLowerCase() !== chain.toLowerCase()) {
+      throw new Error(`Strategy for chain "${chain}" returned an instance for "${instance.chainName}".`);
+    }
   }
 
   toMessage(): string {
