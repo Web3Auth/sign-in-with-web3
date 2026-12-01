@@ -3,7 +3,7 @@ import { base58 } from "@scure/base";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ErrorTypes, ethereumStrategy, Signature, SIWWeb3, solanaStrategy } from "../src/index";
+import { ErrorTypes, ethereumStrategy, Signature, SIWBase, SIWE, SIWWeb3, solanaStrategy } from "../src/index";
 import { parseMessage } from "../src/regex";
 import parsingPositiveEthereum from "./parsing_positive_ethereum.json";
 import parsingPositiveSolana from "./parsing_positive_solana.json";
@@ -318,5 +318,72 @@ describe(`issuedAt max-age`, () => {
     signature.t = "eip191";
     const result = await msg.verify(payload, signature);
     expect(result.success).toBe(true);
+  });
+});
+
+describe("ReDoS resistance", () => {
+  it("rejects a crafted Resources list without catastrophic backtracking", () => {
+    const message =
+      [
+        "a.com wants you to sign in with your Ethereum account:",
+        "0x0000000000000000000000000000000000000000",
+        // No statement needs the second blank line, or parsing fails before Resources.
+        "",
+        "",
+        "URI: https://a.com",
+        "Version: 1",
+        "Chain ID: 1",
+        "Nonce: aaaaaaaa",
+        "Issued At: 2026-01-01T00:00:00Z",
+        "Resources:",
+        ...Array(40).fill("- https://a.com"),
+      ].join("\n") + "\n#\nx";
+    const start = Date.now();
+    expect(() => new SIWWeb3(message)).toThrow();
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+
+  it("rejects an oversized issuedAt without quadratic backtracking", () => {
+    const payload = {
+      domain: "a.com",
+      address: "0x0000000000000000000000000000000000000000",
+      uri: "https://a.com",
+      version: "1",
+      chainId: 1,
+      nonce: "aaaaaaaa",
+      issuedAt: "1".repeat(100000),
+    };
+    const msg = new SIWWeb3({ payload, chain: "Ethereum" });
+    const start = Date.now();
+    expect(() => msg.toMessage()).toThrow(ErrorTypes.INVALID_TIME_FORMAT);
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+});
+
+describe(`Strategy registry integrity`, () => {
+  it(`rejects replacing a registered chain with a different strategy`, () => {
+    const chain = `test-${Math.random().toString(36).slice(2)}`;
+    const first = { chain, parse: (m: string) => new SIWE(m), create: (p: Partial<SIWBase>) => new SIWE(p) };
+    const second = { chain, parse: (m: string) => new SIWE(m), create: (p: Partial<SIWBase>) => new SIWE(p) };
+
+    SIWWeb3.registerStrategy(first);
+    expect(() => SIWWeb3.registerStrategy(first)).not.toThrow(); // same object is idempotent
+    expect(() => SIWWeb3.registerStrategy(second)).toThrow(/already registered/);
+  });
+
+  it(`rejects a strategy whose instance chain disagrees with the requested chain`, () => {
+    const chain = `fake-${Math.random().toString(36).slice(2)}`; // instance.chainName is "Ethereum"
+    SIWWeb3.registerStrategy({ chain, parse: (m: string) => new SIWE(m), create: (p: Partial<SIWBase>) => new SIWE(p) });
+
+    const payload = {
+      domain: "example.com",
+      address: "0x0000000000000000000000000000000000000000",
+      uri: "https://example.com",
+      version: "1",
+      chainId: 1,
+      nonce: "abcdefgh",
+      issuedAt: new Date().toISOString(),
+    };
+    expect(() => new SIWWeb3({ payload, chain })).toThrow(/returned an instance for/);
   });
 });
