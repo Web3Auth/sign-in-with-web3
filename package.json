@@ -1,6 +1,6 @@
 {
   "name": "@web3auth/sign-in-with-web3",
-  "version": "7.0.0",
+  "version": "7.0.1",
   "description": "",
   "main": "dist/lib.cjs/index.js",
   "module": "dist/lib.esm/index.js",
@@ -41,8 +41,8 @@
     "@toruslabs/torus-scripts": "^9.0.1",
     "@types/node": "^26",
     "@types/valid-url": "^1.0.7",
-    "@vitest/browser-playwright": "5.1.0",
-    "@vitest/coverage-istanbul": "5.1.0",
+    "@vitest/browser-playwright": "5.1.1",
+    "@vitest/coverage-istanbul": "5.1.1",
     "playwright": "^1.63.0",
     "typescript": "^7.0.2",
     "vite-plus": "^1.5.0"
