@@ -90,7 +90,10 @@ jobs:
           # bumps must not publish a release. Production bumps stay chore(deps)
           # and still need a changeset.
           if [[ "${HEAD_REF}" == dependabot/* ]]; then
-            subjects="$(git log "origin/${BASE_REF}..HEAD" --format='%an %s' | sed -n 's/^dependabot\[bot\] //p')"
+            # --no-merges: GitHub's pull/N/merge test commit is authored by the
+            # PR author (dependabot[bot] here) with a "Merge <sha> into <sha>"
+            # subject, which would defeat this check.
+            subjects="$(git log "origin/${BASE_REF}..HEAD" --no-merges --format='%an %s' | sed -n 's/^dependabot\[bot\] //p')"
             if [[ -n "${subjects}" ]] && ! grep -qv '^chore(deps-dev):' <<<"${subjects}"; then
               echo "Dependabot updated devDependencies only; skipping changeset check"
               exit 0
