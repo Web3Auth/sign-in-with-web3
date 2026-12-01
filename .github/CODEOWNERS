@@ -21,12 +21,7 @@
 # Product code
 src/                            @Web3Auth/Web3Auth-Product
 test/                           @Web3Auth/Web3Auth-Product
-
-# Dependency automation: Dependabot bumps touch only the lockfile, and the
-# release-notes workflow commits the auto-generated patch changeset. Product
-# can review these; an admin review would gate every dependency PR.
-/package-lock.json              @Web3Auth/Web3Auth-Product
-/.changeset/                    @Web3Auth/Web3Auth-Product
+.changeset/                     @Web3Auth/Web3Auth-Product
 
 # Most restrictive — last match wins
 .github/CODEOWNERS              @Web3Auth/Web3Auth-Admins
