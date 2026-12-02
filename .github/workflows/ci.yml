@@ -5,6 +5,10 @@ on:
     branches:
       - master
   pull_request:
+  # Lets the release-notes job dispatch this workflow on the new head it
+  # commits to Dependabot branches (see the end of that job). GITHUB_TOKEN
+  # events never start workflows, but workflow_dispatch always does.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -63,6 +67,8 @@ jobs:
     permissions:
       # contents: write pushes the automatic changeset created below.
       contents: write
+      # actions: write dispatches CI on the new head that commit creates.
+      actions: write
     steps:
       - name: Check out Git repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,3 +136,28 @@ jobs:
           fi
           gh api -X PUT "repos/${GITHUB_REPOSITORY}/contents/${encoded_path}" "${put_args[@]}"
           echo "Created ${changeset_path} on ${HEAD_REF}"
+
+          # The Contents-API commit above moved the PR head, but GITHUB_TOKEN
+          # events do not start workflows. The pull_request synchronize runs
+          # GitHub does create for the push sit in an approval-required state
+          # waiting for a human, so until someone approves them the Dependabot
+          # PR's new head has no executed CI (PR #108 sat in exactly that
+          # state: both workflows action_required with zero jobs).
+          # workflow_dispatch is the documented exception that always creates
+          # runs even from GITHUB_TOKEN, so dispatch the pull_request
+          # workflows on the new head. The test job and the scanner have no
+          # event conditions and run; the release-notes gate stays
+          # pull_request-only and skips.
+          for workflow in ci.yml security-code-scanner.yml; do
+            # Dependabot branches created before ci.yml gained the
+            # workflow_dispatch trigger cannot be dispatched; their pending
+            # runs still need a one-time manual approval.
+            if gh api -H "Accept: application/vnd.github.raw" \
+              "repos/${GITHUB_REPOSITORY}/contents/.github/workflows/${workflow}?ref=${HEAD_REF}" \
+              | grep -q '^  workflow_dispatch:'; then
+              gh workflow run "${workflow}" --ref "${HEAD_REF}"
+              echo "Dispatched ${workflow} on ${HEAD_REF}"
+            else
+              echo "::warning::${workflow} at ${HEAD_REF} has no workflow_dispatch trigger; approve its pending runs manually."
+            fi
+          done
