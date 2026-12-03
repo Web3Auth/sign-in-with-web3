@@ -171,7 +171,7 @@ jobs:
           changeset_path=".changeset/dependabot-${PR_NUMBER}.md"
           encoded_path="${changeset_path//\//%2F}"
           put_args=(
-            -f message="chore: add patch changeset for Dependabot PR #${PR_NUMBER}"
+            -f message="chore: add patch changeset for Dependabot PR #${PR_NUMBER} [dependabot skip]"
             -f content="$(base64 -w0 changeset/*.md)"
             -f branch="${HEAD_REF}"
           )
