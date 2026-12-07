@@ -50,6 +50,6 @@
     "vite-plugin-node-polyfills": "^0.28.0"
   },
   "overrides": {
-    "ws": "8.22.1"
+    "ws": "8.23.1"
   }
 }
